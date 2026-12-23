@@ -162,3 +162,44 @@ def test_me_unauthorized_cases(client: TestClient, db_session: Session) -> None:
         client.get("/auth/me", headers={"Authorization": f"Bearer {valid_token}"}).status_code
         == 401
     )
+
+
+def test_logout_revokes_token(client: TestClient) -> None:
+    # Missing token -> 401
+    assert client.post("/auth/logout").status_code == 401
+
+    # Register & login
+    client.post(
+        "/auth/register",
+        json={"email": "logout@example.com", "password": "StrongPassword123!"},
+    )
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "logout@example.com", "password": "StrongPassword123!"},
+    )
+    token = login_resp.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Token works before logout
+    assert client.get("/auth/me", headers=headers).status_code == 200
+
+    # Logout revokes the token
+    logout_resp = client.post("/auth/logout", headers=headers)
+    assert logout_resp.status_code == 200
+    assert logout_resp.json() == {"message": "Logged out successfully"}
+
+    # Revoked token is rejected on /auth/me and /auth/logout
+    assert client.get("/auth/me", headers=headers).status_code == 401
+    assert client.post("/auth/logout", headers=headers).status_code == 401
+
+    # Logging in again issues a fresh working token
+    fresh_login = client.post(
+        "/auth/login",
+        json={"email": "logout@example.com", "password": "StrongPassword123!"},
+    )
+    fresh_token = fresh_login.json()["access_token"]
+    assert fresh_token != token
+    assert (
+        client.get("/auth/me", headers={"Authorization": f"Bearer {fresh_token}"}).status_code
+        == 200
+    )

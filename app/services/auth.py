@@ -1,7 +1,10 @@
+from datetime import datetime
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password, verify_password
+from app.models.revoked_token import RevokedToken
 from app.models.user import User
 
 
@@ -38,3 +41,14 @@ def authenticate_user(db: Session, email: str, password: str) -> User | None:
     if not user.is_active:
         return None
     return user
+
+
+def is_token_revoked(db: Session, jti: str) -> bool:
+    return db.scalar(select(RevokedToken.id).where(RevokedToken.jti == jti)) is not None
+
+
+def revoke_token(db: Session, jti: str, expires_at: datetime) -> None:
+    if is_token_revoked(db, jti):
+        return
+    db.add(RevokedToken(jti=jti, expires_at=expires_at))
+    db.commit()
